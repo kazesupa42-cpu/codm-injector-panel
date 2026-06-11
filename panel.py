@@ -355,6 +355,33 @@ def stats():
     
     return jsonify({"total_keys": total, "active_keys": active, "expired_keys": total - active})
 
+# ======================
+# DELETE KEY (PERMANENTLY REMOVE FROM DATABASE)
+# ======================
+@app.route("/delete")
+def delete_key():
+    key = request.args.get("key")
+    if not key: 
+        return jsonify({"status": "error", "message": "Missing key parameter"}), 400
+    
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        # Mismong DELETE command na ang gagamitin natin para mawala sa Supabase
+        cur.execute("DELETE FROM keys WHERE key_code = %s;", (key,))
+        conn.commit()
+        count = cur.rowcount
+        cur.close()
+        conn.close()
+        
+        if count == 0: 
+            return jsonify({"status": "error", "message": "Key not found"}), 404
+            
+        send_telegram_alert(f"🗑️ *Key Permanently Deleted*\nKey: `{key}`")
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+        
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
