@@ -303,6 +303,31 @@ def revoke():
     return jsonify({"status": "success"})
 
 # ======================
+# UNREVOKE KEY (RESTORE TO ACTIVE)
+# ======================
+@app.route("/unrevoke")
+def unrevoke_key():
+    key = request.args.get("key")
+    if not key: 
+        return jsonify({"status": "error", "message": "Missing key"}), 400
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        # Ibalik ang revoked status sa FALSE para maging buhay ulit ang key
+        cur.execute("UPDATE keys SET revoked = FALSE WHERE key_code = %s;", (key,))
+        conn.commit()
+        count = cur.rowcount
+        cur.close(); conn.close()
+        
+        if count == 0: 
+            return jsonify({"status": "error", "message": "Key not found"}), 404
+            
+        send_telegram_alert(f"🟢 *Key Successfully Unrevoked*\nKey: `{key}`")
+        return jsonify({"status": "success"})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+        
+# ======================
 # RESET DEVICE KEY
 # ======================
 @app.route("/reset")
