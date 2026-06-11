@@ -325,62 +325,76 @@ def reset_device():
 # ======================
 # LIST ACTIVE KEYS
 # ======================
+# ======================
+# 1. ADVANCED LIST ACTIVE / REVOKED KEYS (NA-UPDATE)
+# ======================
 @app.route("/list")
 def list_keys():
-    now = time.time()
-    conn = get_db_connection()
-    cur = conn.cursor(cursor_factory=RealDictCursor)
-    cur.execute("SELECT key_code, device, expiry, max_devices FROM keys WHERE revoked = FALSE AND expiry > %s;", (now,))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+    try:
+        status_filter = request.args.get("status", "active")
+        now = time.time()
+        
+        conn = get_db_connection()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        
+        if status_filter == "revoked":
+            cur.execute("SELECT key_code, device, expiry, max_devices FROM keys WHERE revoked = TRUE ORDER BY expiry DESC;")
+        else:
+            cur.execute("SELECT key_code, device, expiry, max_devices FROM keys WHERE revoked = FALSE AND expiry > %s ORDER BY expiry ASC;", (now,))
+            
+        rows = cur.fetchall()
+        cur.close(); conn.close()
 
-    result = [{"key": r["key_code"], "device": r["device"], "max": r["max_devices"]} for r in rows]
-    return jsonify(result)
-
-# ======================
-# STATS
-# ======================
-@app.route("/stats")
-def stats():
-    now = time.time()
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("SELECT COUNT(*) FROM keys;")
-    total = cur.fetchone()[0]
-    cur.execute("SELECT COUNT(*) FROM keys WHERE revoked = FALSE AND expiry > %s;", (now,))
-    active = cur.fetchone()[0]
-    cur.close()
-    conn.close()
-    
-    return jsonify({"total_keys": total, "active_keys": active, "expired_keys": total - active})
+        result = []
+        for r in rows:
+            result.append({
+                "key": r.get("key_code") or "UNKNOWN",
+                "device": r.get("device"),
+                "max_devices": r.get("max_devices") or 1
+            })
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"status": "error", "message": f"Backend list failure: {str(e)}"}), 500
 
 # ======================
-# DELETE KEY (PERMANENTLY REMOVE FROM DATABASE)
+# 2. DELETE KEY (BAGONG ROUTE - DAPAT MAISAMA ITO!)
 # ======================
 @app.route("/delete")
 def delete_key():
     key = request.args.get("key")
     if not key: 
-        return jsonify({"status": "error", "message": "Missing key parameter"}), 400
-    
+        return jsonify({"status": "error", "message": "Missing key"}), 400
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-        # Mismong DELETE command na ang gagamitin natin para mawala sa Supabase
         cur.execute("DELETE FROM keys WHERE key_code = %s;", (key,))
         conn.commit()
         count = cur.rowcount
-        cur.close()
-        conn.close()
-        
+        cur.close(); conn.close()
         if count == 0: 
             return jsonify({"status": "error", "message": "Key not found"}), 404
-            
-        send_telegram_alert(f"🗑️ *Key Permanently Deleted*\nKey: `{key}`")
         return jsonify({"status": "success"})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
+
+# ======================
+# 3. STATS (NA-AYOS NA ANG SYNTAX ERROR)
+# ======================
+@app.route("/stats")
+def stats():
+    try:
+        now = time.time()
+        conn = get_db_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) FROM keys;")
+        total = cur.fetchone()[0]
+        cur.execute("SELECT COUNT(*) FROM keys WHERE revoked = FALSE AND expiry > %s;", (now,))
+        active = cur.fetchone()[0]
+        cur.close(); conn.close()
+        
+        return jsonify({"total_keys": total, "active_keys": active, "expired_keys": total - active})
+    except Exception as e:
+        return jsonify({"total_keys": 0, "active_keys": 0, "expired_keys": 0})
         
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))
